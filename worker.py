@@ -56,8 +56,9 @@ async def main() -> None:
             discovered = None
     if not discovered:
         from workflows.prospection_odoo import ProspectionOdooWorkflow
+        from workflows.securite_routiere import SecuriteRoutiereWorkflow
 
-        discovered = [ProspectionOdooWorkflow]
+        discovered = [ProspectionOdooWorkflow, SecuriteRoutiereWorkflow]
 
     await sdk.run_worker(discovered)
 
