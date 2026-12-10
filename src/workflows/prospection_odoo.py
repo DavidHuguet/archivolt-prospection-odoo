@@ -384,16 +384,7 @@ async def creer_activite_odoo(note: str, odoo_db: str, odoo_user: str) -> OdooAc
     return await asyncio.to_thread(_run)
 
 
-@workflows.workflow.define(
-    name="prospection-odoo",
-    workflow_display_name="Prospection data gouvernance -> Odoo",
-    workflow_description=(
-        "Recherche web puis liste hebdomadaire des entreprises régionales "
-        "(Bretagne, Pays de la Loire, Normandie, Nouvelle-Aquitaine) recrutant "
-        "en data gouvernance, ajoutée comme activité « À faire » sur la tâche "
-        "Odoo « Suivi commercial »."
-    ),
-)
+@workflows.workflow.define(name="prospection-odoo")
 class ProspectionOdooWorkflow:
     @workflows.workflow.entrypoint
     async def run(self, input: ProspectionInput) -> dict:

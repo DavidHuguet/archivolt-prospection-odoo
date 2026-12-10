@@ -293,16 +293,7 @@ async def envoyer_mail(mode: str, destinataires: list, ressource: dict) -> dict:
     }
 
 
-@workflows.workflow.define(
-    name="securite-routiere",
-    workflow_display_name="Prevention securite routiere -> mail mensuel",
-    workflow_description=(
-        "Mail mensuel de prevention securite routiere pour l'equipe Archi-Volt : "
-        "met en avant une ressource du site de la Securite routiere (podcast "
-        "Mecanique d'un accident, affiches, atelier) et l'envoie par mail via "
-        "le SMTP IONOS."
-    ),
-)
+@workflows.workflow.define(name="securite-routiere")
 class SecuriteRoutiereWorkflow:
     @workflows.workflow.entrypoint
     async def run(self, input: MailInput) -> dict:
