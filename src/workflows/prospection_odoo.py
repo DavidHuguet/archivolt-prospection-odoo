@@ -25,6 +25,8 @@ Notes techniques :
 - Mode génération seule : note_test = "GEN_ONLY" -> renvoie la liste générée
   (avec recherche web) sans rien écrire dans Odoo (2 entreprises par défaut,
   passer nb_entreprises pour changer).
+- Mode projets : note_test = "LIST_PROJECTS" -> liste les projets Odoo
+  (lecture seule, y compris archivés).
 """
 
 import asyncio
@@ -281,6 +283,30 @@ async def lister_types_activite(odoo_db: str, odoo_user: str) -> list:
 
 
 @workflows.activity()
+async def lister_projets(odoo_db: str, odoo_user: str) -> dict:
+    """Liste les projets Odoo, y compris archivés (lecture seule)."""
+    import xmlrpc.client
+
+    api_key = os.environ["ODOO_API_KEY"]
+
+    def _run() -> dict:
+        common = xmlrpc.client.ServerProxy(f"{ODOO_URL}/xmlrpc/2/common")
+        uid = common.authenticate(odoo_db, odoo_user, api_key, {})
+        if not uid:
+            raise RuntimeError("Authentification Odoo refusée (projets).")
+        models = xmlrpc.client.ServerProxy(f"{ODOO_URL}/xmlrpc/2/object")
+        projets = models.execute_kw(
+            odoo_db, uid, api_key,
+            "project.project", "search_read",
+            [[]],
+            {"fields": ["id", "name", "active", "stage_id", "user_id", "date_start", "date", "task_count"], "order": "id"},
+        )
+        return {"nb": len(projets), "projets": projets}
+
+    return await asyncio.to_thread(_run)
+
+
+@workflows.activity()
 async def creer_activite_odoo(note: str, odoo_db: str, odoo_user: str) -> OdooActivityResult:
     """Crée une activité « À faire » (To-Do) sur la tâche « Suivi commercial » d'Odoo (XML-RPC)."""
     import xmlrpc.client
@@ -395,6 +421,9 @@ class ProspectionOdooWorkflow:
         if input.note_test == "DUMP_TYPES":
             dump = await lister_types_activite(input.odoo_db, input.odoo_user)
             return {"diagnostic_types": dump}
+        # Mode projets : lister les projets (lecture seule, archivés inclus)
+        if input.note_test == "LIST_PROJECTS":
+            return await lister_projets(input.odoo_db, input.odoo_user)
         # Mode génération seule : liste renvoyée, rien d'écrit dans Odoo.
         # Test léger : 2 entreprises par défaut (nb_entreprises pour changer).
         if input.note_test == "GEN_ONLY":
