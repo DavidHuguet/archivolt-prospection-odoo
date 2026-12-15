@@ -27,6 +27,9 @@ Notes techniques :
   passer nb_entreprises pour changer).
 - Mode projets : note_test = "LIST_PROJECTS" -> liste les projets Odoo
   (lecture seule, y compris archivés).
+- Mode détail opportunité : note_test = "OPP_DETAILS:<id>" -> fiche complète
+  d'une opportunité (crm.lead) avec messages (mail.message), activités
+  (mail.activity) et notes, en lecture seule.
 - Mode opportunités : note_test = "LIST_OPPS" -> liste les opportunités
   CRM Odoo (crm.lead, lecture seule) : actives par défaut,
   "LIST_OPPS:ALL" pour inclure gagnées/perdues/archivées.
@@ -310,6 +313,70 @@ async def lister_projets(odoo_db: str, odoo_user: str) -> dict:
 
 
 @workflows.activity()
+async def lire_opportunite(odoo_db: str, odoo_user: str, opp_id: int) -> dict:
+    """Fiche complète d'une opportunité : lead, messages, activités. Lecture seule."""
+    import xmlrpc.client
+
+    api_key = os.environ["ODOO_API_KEY"]
+    champs = [
+        "id", "name", "type", "partner_id", "stage_id",
+        "expected_revenue", "probability", "date_deadline", "user_id",
+        "email_from", "phone", "priority", "active",
+        "source_id", "tag_ids", "description", "create_date",
+        "date_last_stage_update", "date_closed", "lost_reason",
+    ]
+
+    def _run() -> dict:
+        common = xmlrpc.client.ServerProxy(f"{ODOO_URL}/xmlrpc/2/common")
+        uid = common.authenticate(odoo_db, odoo_user, api_key, {})
+        if not uid:
+            raise RuntimeError("Authentification Odoo refusée (détail opportunité).")
+        models = xmlrpc.client.ServerProxy(f"{ODOO_URL}/xmlrpc/2/object")
+
+        def call(model, method, args, kwargs=None):
+            return models.execute_kw(odoo_db, uid, api_key, model, method, args, kwargs or {})
+
+        lead = call(
+            "crm.lead", "search_read",
+            [[["id", "=", opp_id]], champs], {"limit": 1, "context": {"active_test": False}},
+        )
+        if not lead:
+            return {"erreur": f"opportunité {opp_id} introuvable"}
+
+        messages = call(
+            "mail.message", "search_read",
+            [[["model", "=", "crm.lead"], ["res_id", "=", opp_id]],
+             ["id", "date", "subject", "body", "email_from", "author_id",
+              "message_type", "subtype_id"]],
+            {"order": "date desc", "limit": 100},
+        )
+
+        model_ids = call(
+            "ir.model", "search_read",
+            [[["model", "=", "crm.lead"]], ["id"]], {"limit": 1},
+        )
+        activites = []
+        if model_ids:
+            activites = call(
+                "mail.activity", "search_read",
+                [[["res_model_id", "=", model_ids[0]["id"]], ["res_id", "=", opp_id]],
+                 ["id", "summary", "note", "activity_type_id", "date_deadline",
+                  "state", "user_id", "create_date"]],
+                {"order": "id desc", "limit": 50, "context": {"active_test": False}},
+            )
+
+        return {
+            "opportunite": lead[0],
+            "nb_messages": len(messages),
+            "messages": messages,
+            "nb_activites": len(activites),
+            "activites": activites,
+        }
+
+    return await asyncio.to_thread(_run)
+
+
+@workflows.activity()
 async def lister_opportunites(odoo_db: str, odoo_user: str, inclut_fermees: bool) -> dict:
     """Liste les opportunités CRM Odoo (crm.lead), en lecture seule.
 
@@ -465,6 +532,10 @@ class ProspectionOdooWorkflow:
         # Mode projets : lister les projets (lecture seule, archivés inclus)
         if input.note_test == "LIST_PROJECTS":
             return await lister_projets(input.odoo_db, input.odoo_user)
+        # Mode détail opportunité : fiche + messages + activités (lecture seule).
+        if input.note_test.startswith("OPP_DETAILS:"):
+            opp_id = int(input.note_test.split(":", 1)[1])
+            return await lire_opportunite(input.odoo_db, input.odoo_user, opp_id)
         # Mode opportunités : lecture seule des opportunités CRM.
         if input.note_test.startswith("LIST_OPPS"):
             inclut = input.note_test == "LIST_OPPS:ALL"
