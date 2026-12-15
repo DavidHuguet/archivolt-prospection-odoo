@@ -27,6 +27,9 @@ Notes techniques :
   passer nb_entreprises pour changer).
 - Mode projets : note_test = "LIST_PROJECTS" -> liste les projets Odoo
   (lecture seule, y compris archivés).
+- Mode opportunités : note_test = "LIST_OPPS" -> liste les opportunités
+  CRM Odoo (crm.lead, lecture seule) : actives par défaut,
+  "LIST_OPPS:ALL" pour inclure gagnées/perdues/archivées.
 """
 
 import asyncio
@@ -307,6 +310,44 @@ async def lister_projets(odoo_db: str, odoo_user: str) -> dict:
 
 
 @workflows.activity()
+async def lister_opportunites(odoo_db: str, odoo_user: str, inclut_fermees: bool) -> dict:
+    """Liste les opportunités CRM Odoo (crm.lead), en lecture seule.
+
+    Par défaut : pistes/opportunités actives (non archivées).
+    inclut_fermees=True : gagnées, perdues et archivées incluses
+    (contexte active_test=False).
+    """
+    import xmlrpc.client
+
+    api_key = os.environ["ODOO_API_KEY"]
+    champs = [
+        "id", "name", "type", "partner_id", "stage_id",
+        "expected_revenue", "probability", "date_deadline", "user_id",
+        "email_from", "phone", "priority", "active", "won",
+        "source_id", "tag_ids", "description", "create_date",
+        "date_last_stage_update",
+    ]
+
+    def _run() -> dict:
+        common = xmlrpc.client.ServerProxy(f"{ODOO_URL}/xmlrpc/2/common")
+        uid = common.authenticate(odoo_db, odoo_user, api_key, {})
+        if not uid:
+            raise RuntimeError("Authentification Odoo refusée (opportunités).")
+        models = xmlrpc.client.ServerProxy(f"{ODOO_URL}/xmlrpc/2/object")
+        kwargs: dict = {"fields": champs, "order": "date_last_stage_update desc", "limit": 200}
+        if inclut_fermees:
+            kwargs["context"] = {"active_test": False}
+        opps = models.execute_kw(
+            odoo_db, uid, api_key,
+            "crm.lead", "search_read",
+            [[]], kwargs,
+        )
+        return {"nb": len(opps), "opportunites": opps}
+
+    return await asyncio.to_thread(_run)
+
+
+@workflows.activity()
 async def creer_activite_odoo(note: str, odoo_db: str, odoo_user: str) -> OdooActivityResult:
     """Crée une activité « À faire » (To-Do) sur la tâche « Suivi commercial » d'Odoo (XML-RPC)."""
     import xmlrpc.client
@@ -424,6 +465,10 @@ class ProspectionOdooWorkflow:
         # Mode projets : lister les projets (lecture seule, archivés inclus)
         if input.note_test == "LIST_PROJECTS":
             return await lister_projets(input.odoo_db, input.odoo_user)
+        # Mode opportunités : lecture seule des opportunités CRM.
+        if input.note_test.startswith("LIST_OPPS"):
+            inclut = input.note_test == "LIST_OPPS:ALL"
+            return await lister_opportunites(input.odoo_db, input.odoo_user, inclut)
         # Mode génération seule : liste renvoyée, rien d'écrit dans Odoo.
         # Test léger : 2 entreprises par défaut (nb_entreprises pour changer).
         if input.note_test == "GEN_ONLY":
