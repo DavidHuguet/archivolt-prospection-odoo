@@ -323,7 +323,7 @@ async def lister_opportunites(odoo_db: str, odoo_user: str, inclut_fermees: bool
     champs = [
         "id", "name", "type", "partner_id", "stage_id",
         "expected_revenue", "probability", "date_deadline", "user_id",
-        "email_from", "phone", "priority", "active", "won",
+        "email_from", "phone", "priority", "active",
         "source_id", "tag_ids", "description", "create_date",
         "date_last_stage_update",
     ]
