@@ -323,7 +323,7 @@ async def lire_opportunite(odoo_db: str, odoo_user: str, opp_id: int) -> dict:
         "expected_revenue", "probability", "date_deadline", "user_id",
         "email_from", "phone", "priority", "active",
         "source_id", "tag_ids", "description", "create_date",
-        "date_last_stage_update", "date_closed", "lost_reason",
+        "date_last_stage_update", "date_closed",
     ]
 
     def _run() -> dict:
